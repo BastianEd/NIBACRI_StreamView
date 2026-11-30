@@ -1024,7 +1024,7 @@ view_matriz = html.Div([
             dbc.Col([
                 html.H5([html.I(className="fa-solid fa-bullseye me-2"), "¿Qué promocionar? Matriz de Priorización y Candidatos"],
                         className="fw-bold mb-0 section-title"),
-                html.Small("Matriz: títulos con recaudación (TMDB). Tabla: todos los candidatos con ≥ 100 votos.",
+                html.Small("Matriz: Top % del filtro según score de campaña. Tabla: candidatos con ≥ 100 votos.",
                            className="text-muted")
             ], width=12, lg=4),
             dbc.Col([
@@ -1043,7 +1043,7 @@ view_matriz = html.Div([
                         dbc.Input(id='search-title', placeholder="Ej: Stranger Things...", type="text", size="sm")
                     ], width=12, md=4),
                     dbc.Col([
-                        html.Label("Top recaudación (%):", className="fw-semibold fs-8 mb-0"),
+                        html.Label("Top % por score:", className="fw-semibold fs-8 mb-0"),
                         dcc.Slider(
                             id='sample-slider', min=10, max=50, step=None,
                             marks={10: '10%', 20: '20%', 30: '30%', 40: '40%', 50: '50%'},
@@ -1103,7 +1103,9 @@ view_matriz = html.Div([
                     data=[],
                     page_action='none',          # sin paginación: la tabla rellena todo el alto y hace scroll interno
                     fixed_rows={'headers': True},  # cabecera + filtros fijos al hacer scroll
-                    sort_action='native',
+                    sort_action='custom',
+                    sort_mode='single',
+                    sort_by=[],
                     filter_action='native',
                     style_table={'height': TABLA_ALTO, 'maxHeight': TABLA_ALTO, 'overflowX': 'auto', 'overflowY': 'auto'},
                     style_header=TABLA_ESTILO_HEADER,
@@ -1339,37 +1341,35 @@ def update_matriz(tipo, idioma, familia, cuadrante, search, top_recaudacion_pct)
     if search:
         df = df[df['title'].astype(str).str.contains(search, case=False, na=False, regex=False)]
 
-    # Filtrar solo títulos con recaudación registrada y seleccionar el Top X% (10% a 50%) más recaudador
-    df_rec = df[df['revenue'].fillna(0) > 0]
-    total_con_rec = len(df_rec)
+    if df.empty:
+        return figura_vacia("Matriz de Priorización Estratégica (2x2)",
+                            "Sin títulos para los filtros seleccionados"), "0 títulos"
 
-    if total_con_rec == 0:
-        msg = (
-            "Sin datos de recaudación para Series (TMDB solo reporta taquilla en Películas)"
-            if tipo == 'Serie'
-            else "Sin títulos con recaudación registrada para los filtros seleccionados"
-        )
-        return figura_vacia("Matriz de Priorización Estratégica (2x2)", msg), "0 títulos con recaudación"
-
+    # Top X% de la selección según el score de campaña. La recaudación solo existe en películas,
+    # por eso el ranking usa el score, que existe para películas y series: el filtro funciona en Todos, Series y Películas.
     pct = top_recaudacion_pct if top_recaudacion_pct else 50
-    n_top = max(1, int(round(total_con_rec * (pct / 100))))
-    df = df_rec.nlargest(n_top, 'revenue')
+    total_sel = len(df)
+    n_top = max(1, int(round(total_sel * (pct / 100))))
+    df = df.nlargest(n_top, 'score_campania')
 
     conteo_str = f"{len(df):,}".replace(',', '.')
-    total_str = f"{total_con_rec:,}".replace(',', '.')
-    conteo_texto = f"Top {pct}% recaudación · {conteo_str} de {total_str} títulos con recaudación"
+    total_str = f"{total_sel:,}".replace(',', '.')
+    conteo_texto = f"Top {pct}% por score · {conteo_str} títulos del filtro (de {total_str})"
+
+    df = df.assign(recaudacion_txt=df['revenue'].apply(
+        lambda v: f"${v:,.0f}".replace(',', '.') if pd.notna(v) and v > 0 else 'Sin dato (solo películas)'))
 
     fig = px.scatter(
         df, x='popularity', y='vote_average', color='cuadrante_campania', hover_name='title',
         hover_data={
             'tipo_es': True,
             'idioma': True,
-            'revenue': ':$,.0f',
+            'recaudacion_txt': True,
             'score_campania': ':.3f',
             'vote_count': True,
             'cuadrante_campania': False,
         },
-        labels={'revenue': 'Recaudación (USD)', 'tipo_es': 'Tipo', 'idioma': 'Idioma', 'score_campania': 'Score', 'vote_count': 'Votos'},
+        labels={'recaudacion_txt': 'Recaudación (USD)', 'tipo_es': 'Tipo', 'idioma': 'Idioma', 'score_campania': 'Score', 'vote_count': 'Votos'},
         color_discrete_map={
             'Promocionar: alto alcance y alta valoración': VERDE,
             'Awareness: alto alcance; validar mensaje y segmentación': AMBAR,
@@ -1399,10 +1399,13 @@ def update_matriz(tipo, idioma, familia, cuadrante, search, top_recaudacion_pct)
 @app.callback(
     [Output('tabla-top-campanias', 'data'), Output('tabla-count', 'children')],
     [Input('filter-tipo', 'value'), Input('filter-idioma', 'value'), Input('filter-familia', 'value'),
-     Input('filter-cuadrante', 'value'), Input('search-title', 'value')]
+     Input('filter-cuadrante', 'value'), Input('search-title', 'value'),
+     Input('tabla-top-campanias', 'sort_by')]
 )
-def update_tabla_candidatos(tipo, idioma, familia, cuadrante, search):
+def update_tabla_candidatos(tipo, idioma, familia, cuadrante, search, sort_by):
     df = _candidatos(tipo, idioma, familia, cuadrante, search)
+    if sort_by:  # orden pedido por el usuario sobre el universo completo, antes de recortar
+        df = df.sort_values(sort_by[0]['column_id'], ascending=sort_by[0]['direction'] == 'asc')
     texto = f"{len(df):,} candidatos con ≥ {MIN_VOTOS_CANDIDATO} votos (top 200 en vista; CSV exporta todos).".replace(',', '.')
     return df.head(200)[COLUMNAS_TABLA].to_dict('records'), texto
 
