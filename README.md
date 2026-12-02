@@ -4,7 +4,6 @@
 **Equipo:** Nicolas Fonseca · Cristobal Segovia · Bastian Rubio
 
 🔗 **Dashboard en línea:** https://nibacri-streamview.onrender.com/
-📦 **Repositorio:** https://github.com/BastianEd/NIBACRI_StreamView
 
 > El dashboard está alojado en el plan gratuito de Render: si lleva un rato sin uso, la primera carga puede tardar cerca de un minuto en "despertar".
 
@@ -70,7 +69,7 @@ El dashboard se despliega como *Web Service* en [Render](https://render.com) a p
 
 ## Metodología (resumen)
 - **Score de campaña** = 0,45·percentil(popularidad) + 0,30·percentil(valoración) + 0,25·percentil(log(1+votos)). Descriptivo, no predictivo.
-- **Cuadrantes:** Promocionar, Awareness, Descubrir, Baja prioridad (medianas de popularidad y valoración).
+- **Cuadrantes:** Promocionar, Awareness, Descubrir, No priorizar (medianas de popularidad y valoración).
 - **ROI:** (recaudación − presupuesto) / presupuesto; en el dashboard se restringe a presupuestos ≥ USD 100.000 para excluir valores simbólicos.
 
 ## Limitaciones
